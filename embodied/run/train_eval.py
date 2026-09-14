@@ -1,4 +1,5 @@
 import collections
+import contextlib
 import json
 import shutil
 from pathlib import Path
@@ -81,7 +82,8 @@ def train_eval(
   eval_epstats = elements.Agg()
   eval_map_records = []
   eval_maps_path = Path(str(logdir)) / 'eval_maps.jsonl'
-  topk_dir = Path(str(logdir)) / 'best_checkpoints'
+  # Do not rank legacy scores against the new snapshot/RNG evaluation protocol.
+  topk_dir = Path(str(logdir)) / 'best_checkpoints_snapshot_rng0_v1'
   topk_dir.mkdir(parents=True, exist_ok=True)
   topk_manifest_path = topk_dir / 'manifest.json'
   topk_entries = _load_topk_manifest(topk_manifest_path)
@@ -224,6 +226,7 @@ def train_eval(
       return False
     filename = f'step_{step_value:010d}_success_{success:.4f}.ckpt'
     candidate = {
+        'evaluation_protocol': 'snapshot_rng0_v1',
         'step': step_value,
         'success': success,
         'eval_cycle': int(cycle),
@@ -325,8 +328,10 @@ def train_eval(
             f'({args.eval_envs}) for equal per-worker map coverage')
       quota = args.eval_eps // args.eval_envs
       eval_map_records.clear()
-      driver_eval.reset(agent.init_policy)
-      driver_eval(eval_policy, episodes_per_env=quota)
+      evaluation = agent.evaluation() if hasattr(agent, 'evaluation') else contextlib.nullcontext()
+      with evaluation:
+        driver_eval.reset(agent.init_policy)
+        driver_eval(eval_policy, episodes_per_env=quota)
       write_and_validate_eval_maps(
           eval_map_records, eval_cycle, step, quota)
       eval_stats = eval_epstats.result()

@@ -193,6 +193,30 @@ class Agent(embodied.Agent):
         print(self._format_jit_stats(self._report))
       elements.print('Done compiling!', color='yellow')
 
+  @contextlib.contextmanager
+  def evaluation(self):
+    """Synchronous evaluation of current weights with a fresh random stream.
+
+    Call only while training is paused. Preserve the training policy snapshot,
+    pending synchronization, and action counter across the evaluation.
+    """
+    with self.train_lock, self.policy_lock:
+      if getattr(self, '_evaluation_counter', None) is not None:
+        raise RuntimeError('Nested evaluation is not supported')
+      snapshot = internal.move(
+          {k: self.params[k].copy() for k in self.policy_keys},
+          self.policy_params_sharding)
+      previous, pending = self.policy_params, self.pending_sync
+      self.policy_params, self.pending_sync = snapshot, None
+      self._evaluation_counter = 0
+    try:
+      yield
+    finally:
+      with self.policy_lock:
+        self.policy_params, self.pending_sync = previous, pending
+        self._evaluation_counter = None
+        jax.tree.map(lambda x: x.delete(), snapshot)
+
   def init_policy(self, batch_size):
     if not self.jaxcfg.enable_policy:
       raise Exception('Policy not available when enable_policy=False')
@@ -228,9 +252,15 @@ class Agent(embodied.Agent):
 
     with self.policy_lock:
       obs = internal.device_put(obs, self.policy_sharded)
-      with self.n_actions.lock:
-        counter = self.n_actions.value
-        self.n_actions.value += 1
+      if getattr(self, '_evaluation_counter', None) is not None:
+        if mode != 'eval':
+          raise RuntimeError('Training policy called during evaluation')
+        counter = self._evaluation_counter
+        self._evaluation_counter += 1
+      else:
+        with self.n_actions.lock:
+          counter = self.n_actions.value
+          self.n_actions.value += 1
       seed = self._seeds(counter, self.policy_mirrored)
       carry = internal.to_global(self._stack(carry), self.policy_sharded)
 
