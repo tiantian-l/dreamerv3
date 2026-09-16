@@ -501,9 +501,9 @@ drone_static_10_sparse:
     n_obstacles: 11
     path_bounds_y: [-4.8, 4.8]
     eval_seed_base: 170000
-    eval_maps_per_env: 4
+    eval_maps_per_env: 8
     eval_seed_stride: 16
-  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 64, train_ratio: 512, debug: False}
+  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 128, train_ratio: 512, debug: False}
 
 drone_static_10_dense:
   seed: 0
@@ -517,9 +517,9 @@ drone_static_10_dense:
     n_obstacles: 22
     path_bounds_y: [-4.8, 4.8]
     eval_seed_base: 180000
-    eval_maps_per_env: 4
+    eval_maps_per_env: 8
     eval_seed_stride: 16
-  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 64, train_ratio: 512, debug: False}
+  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 128, train_ratio: 512, debug: False}
 
 drone_static_20_sparse:
   seed: 0
@@ -533,9 +533,9 @@ drone_static_20_sparse:
     n_obstacles: 44
     path_bounds_y: [-9.8, 9.8]
     eval_seed_base: 190000
-    eval_maps_per_env: 4
+    eval_maps_per_env: 8
     eval_seed_stride: 16
-  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 64, train_ratio: 512, debug: False}
+  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 128, train_ratio: 512, debug: False}
 
 drone_static_20_dense:
   # Geometry and density are identical to the established ablation-D task.
@@ -550,9 +550,9 @@ drone_static_20_dense:
     n_obstacles: 88
     path_bounds_y: [-9.8, 9.8]
     eval_seed_base: 200000
-    eval_maps_per_env: 4
+    eval_maps_per_env: 8
     eval_seed_stride: 16
-  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 64, train_ratio: 512, debug: False}
+  run: {steps: 5e6, envs: 8, eval_envs: 16, eval_eps: 128, train_ratio: 512, debug: False}
 
 bsuite:
   task: bsuite_mnist/0

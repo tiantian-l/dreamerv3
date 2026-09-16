@@ -1,5 +1,4 @@
 import collections
-import contextlib
 import json
 import shutil
 from pathlib import Path
@@ -8,6 +7,7 @@ from functools import partial as bind
 import elements
 import embodied
 import numpy as np
+from .evaluation import evaluate, PROTOCOL
 
 
 def _load_topk_manifest(path):
@@ -83,7 +83,7 @@ def train_eval(
   eval_map_records = []
   eval_maps_path = Path(str(logdir)) / 'eval_maps.jsonl'
   # Do not rank legacy scores against the new snapshot/RNG evaluation protocol.
-  topk_dir = Path(str(logdir)) / 'best_checkpoints_snapshot_rng0_v1'
+  topk_dir = Path(str(logdir)) / f'best_checkpoints_{PROTOCOL}_{args.eval_eps}maps'
   topk_dir.mkdir(parents=True, exist_ok=True)
   topk_manifest_path = topk_dir / 'manifest.json'
   topk_entries = _load_topk_manifest(topk_manifest_path)
@@ -226,7 +226,8 @@ def train_eval(
       return False
     filename = f'step_{step_value:010d}_success_{success:.4f}.ckpt'
     candidate = {
-        'evaluation_protocol': 'snapshot_rng0_v1',
+        'evaluation_protocol': PROTOCOL,
+        'eval_episodes': int(args.eval_eps),
         'step': step_value,
         'success': success,
         'eval_cycle': int(cycle),
@@ -269,10 +270,7 @@ def train_eval(
   driver_train.on_step(bind(logfn, mode='train'))
 
   fns = [bind(make_env_eval, i) for i in range(args.eval_envs)]
-  driver_eval = embodied.Driver(fns, parallel=(not args.debug))
-  driver_eval.on_step(replay_eval.add)
-  driver_eval.on_step(bind(logfn, mode='eval'))
-  driver_eval.on_step(lambda tran, _: policy_fps.step())
+  eval_factories = fns
 
   stream_train = iter(agent.stream(make_stream(replay_train, 'train')))
   stream_report = iter(agent.stream(make_stream(replay_train, 'report')))
@@ -316,7 +314,6 @@ def train_eval(
 
   print('Start training loop')
   train_policy = lambda *args: agent.policy(*args, mode='train')
-  eval_policy = lambda *args: agent.policy(*args, mode='eval')
   driver_train.reset(agent.init_policy)
   while step < args.steps:
 
@@ -328,10 +325,20 @@ def train_eval(
             f'({args.eval_envs}) for equal per-worker map coverage')
       quota = args.eval_eps // args.eval_envs
       eval_map_records.clear()
-      evaluation = agent.evaluation() if hasattr(agent, 'evaluation') else contextlib.nullcontext()
-      with evaluation:
-        driver_eval.reset(agent.init_policy)
-        driver_eval(eval_policy, episodes_per_env=quota)
+      records, summary = evaluate(
+          agent, eval_factories, quota, parallel=(not args.debug),
+          callbacks=(replay_eval.add, bind(logfn, mode='eval'),
+                     lambda tran, _: policy_fps.step()))
+      summary.update(eval_cycle=int(eval_cycle), checkpoint_step=int(step))
+      audit = Path(str(logdir)) / f'evaluation_{PROTOCOL}_{args.eval_eps}maps'
+      audit.mkdir(exist_ok=True)
+      (audit / f'cycle_{eval_cycle}_episodes.jsonl').write_text(
+          ''.join(json.dumps(dict(r, eval_cycle=int(eval_cycle),
+                                checkpoint_step=int(step))) + '\n' for r in records))
+      (audit / f'cycle_{eval_cycle}_summary.json').write_text(
+          json.dumps(summary, indent=2) + '\n')
+      logger.add({k: v for k, v in summary.items()
+                  if isinstance(v, (int, float))}, prefix='eval_audit')
       write_and_validate_eval_maps(
           eval_map_records, eval_cycle, step, quota)
       eval_stats = eval_epstats.result()
