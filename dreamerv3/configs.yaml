@@ -108,7 +108,7 @@ defaults:
     eval_every_steps: 1e5
     save_every: 900
     topk_checkpoints: 5
-    topk_success_threshold: 0.85
+    topk_success_threshold: 0.80
     envs: 16
     eval_envs: 4
     eval_eps: 1
