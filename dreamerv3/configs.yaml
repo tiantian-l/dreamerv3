@@ -60,6 +60,7 @@ defaults:
       dynamic_obstacle_speed_range: [0.3, 1.0]
       dynamic_obstacle_clear_radius: 0.8
       dynamic_obstacle_min_separation: 0.05
+      dynamic_obstacle_motion: boundary
       collision_distance: 0.15
       path_clearance: 0.35
       path_cell_size: 0.25
@@ -114,6 +115,7 @@ defaults:
     eval_eps: 1
     report_batches: 1
     from_checkpoint: ''
+    from_checkpoint_regex: ''
     episode_timeout: 180
     actor_addr: 'localhost:{auto}'
     replay_addr: 'localhost:{auto}'
@@ -586,3 +588,26 @@ debug:
     .*\.hidden: 3
     .*\.blocks: 4
     .*\.depth: 2
+
+# Apply after drone_static_20_sparse; retains CNN-hi and reward-v2 baseline.
+drone_dynamic_20_sparse:
+  env.drone:
+    dynamic_obstacles_enabled: True
+    dynamic_obstacle_density: 0.025
+    dynamic_obstacle_diameters: [0.25, 0.50, 0.75, 1.00]
+    dynamic_obstacle_height: 5.0
+    dynamic_obstacle_speed_range: [0.3, 1.0]
+    dynamic_obstacle_min_separation: 0.05
+    dynamic_obstacle_motion: collision_reverse
+    episode_len_sec: 40
+    eval_seed_base: 210000
+    eval_maps_per_env: 8
+    eval_seed_stride: 16
+  run:
+    steps: 3e6
+    envs: 16
+    eval_envs: 16
+    eval_eps: 128
+    train_ratio: 512
+    save_every: 300
+    topk_success_threshold: 0.0
