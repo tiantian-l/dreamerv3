@@ -107,6 +107,9 @@ defaults:
     log_every: 120
     report_every: 300
     eval_every_steps: 1e5
+    eval_diagnostics: 'off'
+    eval_diagnostics_every: 1
+    eval_diagnostics_snapshot: True
     save_every: 900
     topk_checkpoints: 5
     topk_success_threshold: 0.85

@@ -325,8 +325,21 @@ def train_eval(
             f'({args.eval_envs}) for equal per-worker map coverage')
       quota = args.eval_eps // args.eval_envs
       eval_map_records.clear()
+      diagnostic_mode = getattr(args, 'eval_diagnostics', 'off')
+      full_every = int(getattr(args, 'eval_diagnostics_every', 1))
+      if full_every < 1:
+        raise ValueError('eval_diagnostics_every must be positive')
+      if diagnostic_mode == 'full' and eval_cycle % full_every:
+        diagnostic_mode = 'summary'
+      diagnostics = dict(mode=diagnostic_mode,
+          directory=str(Path(str(logdir)) / 'diagnostics' /
+                        f'cycle_{eval_cycle:06d}_step_{int(step):010d}'),
+          save_snapshot=bool(getattr(args, 'eval_diagnostics_snapshot', True)),
+          metadata=dict(source='training_validation', split='validation',
+                        run=str(logdir), eval_cycle=int(eval_cycle),
+                        checkpoint_step=int(step)))
       records, summary = evaluate(
-          agent, eval_factories, quota, parallel=(not args.debug),
+          agent, eval_factories, quota, parallel=(not args.debug), diagnostics=diagnostics,
           callbacks=(replay_eval.add, bind(logfn, mode='eval'),
                      lambda tran, _: policy_fps.step()))
       summary.update(eval_cycle=int(eval_cycle), checkpoint_step=int(step))

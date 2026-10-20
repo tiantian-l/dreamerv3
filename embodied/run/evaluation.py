@@ -34,9 +34,36 @@ def summarize(records):
   return result
 
 
-def evaluate(agent, factories, quota, parallel=True, callbacks=()):
+def evaluate(agent, factories, quota, parallel=True, callbacks=(), diagnostics=None):
   import embodied
   started = time.monotonic()
+  diagnostic_path = None
+  if diagnostics and diagnostics.get('mode', 'off') != 'off':
+    from functools import partial
+    from pathlib import Path
+    from .diagnostics import recording_factory, write_json
+    mode = diagnostics['mode']
+    if mode not in ('summary', 'full'):
+      raise ValueError(f'Unknown diagnostic mode: {mode}')
+    diagnostic_path = Path(diagnostics['directory']).resolve()
+    diagnostic_path.mkdir(parents=True, exist_ok=False)
+    metadata = dict(diagnostics.get('metadata', {}), schema_version=1,
+                    mode=mode, evaluation_protocol=PROTOCOL, status='running',
+                    workers=len(factories), episodes_per_worker=quota)
+    checkpoint = metadata.get('checkpoint')
+    if checkpoint:
+      checkpoint_file = Path(checkpoint)
+      if checkpoint_file.is_dir():
+        checkpoint_file = checkpoint_file / 'agent.pkl'
+      if checkpoint_file.is_file():
+        digest = hashlib.sha256()
+        with checkpoint_file.open('rb') as handle:
+          for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b''):
+            digest.update(chunk)
+        metadata['checkpoint_sha256'] = digest.hexdigest()
+    write_json(diagnostic_path / 'run.json', metadata)
+    factories = [partial(recording_factory, f, str(diagnostic_path), mode, quota, i)
+                 for i, f in enumerate(factories)]
   records, indices, starts, lengths = [], {}, {}, {}
   counter = 0
   driver = embodied.Driver(factories, parallel=parallel)
@@ -70,6 +97,12 @@ def evaluate(agent, factories, quota, parallel=True, callbacks=()):
   try:
     context = agent.evaluation() if hasattr(agent, 'evaluation') else contextlib.nullcontext()
     with context:
+      if diagnostic_path and diagnostics.get('save_snapshot', False):
+        import elements
+        snapshot = diagnostic_path / 'agent.ckpt'
+        elements.checkpoint.save(str(snapshot), {'agent': agent.save})
+        metadata['checkpoint'] = str(snapshot)
+        write_json(diagnostic_path / 'run.json', metadata)
       driver.reset(agent.init_policy)
       driver(policy, episodes_per_env=quota)
   finally:
@@ -79,4 +112,11 @@ def evaluate(agent, factories, quota, parallel=True, callbacks=()):
     raise ValueError('Incomplete evaluation map coverage')
   summary = summarize(records)
   summary['duration_seconds'] = time.monotonic() - started
+  if diagnostic_path:
+    files = list(diagnostic_path.glob('*.episode.json'))
+    if len(files) != len(records):
+      raise RuntimeError('Diagnostic episode coverage mismatch')
+    write_json(diagnostic_path / 'run.json', dict(metadata, status='complete',
+                                                 episodes=len(records)))
+    summary['diagnostics_directory'] = str(diagnostic_path)
   return records, summary
